@@ -1,0 +1,8 @@
+config.json
+config.json.bak*
+work/
+dist_ui/
+__pycache__/
+*.py[cod]
+*.log
+.env*

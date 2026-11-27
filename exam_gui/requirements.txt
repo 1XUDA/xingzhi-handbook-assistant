@@ -1,0 +1,9 @@
+# 运行时依赖（桌面程序本体）
+PySide6>=6.7
+av>=12.0
+numpy>=1.26
+# OCR 补行（仅多选整行掉落时用到；打包默认排除，见 ExamAuto.spec）
+rapidocr_onnxruntime>=1.3
+
+# 打包依赖（只在构建机需要）
+pyinstaller>=6.10
