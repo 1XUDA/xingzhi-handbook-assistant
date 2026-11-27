@@ -2,7 +2,7 @@
 
 Windows + 安卓手机学习辅助程序。免费提供、禁止商用；支持内置题库、本地可编辑题库、手机投屏和 DeepSeek 辅助判断。非学校官方产品。
 
-**[下载 Windows 版本](https://github.com/1XUDA/xingzhi-handbook-assistant/releases/latest)** · **[零基础图文教程](https://xudaco.online/xingzhi-handbook/)** · **[DeepSeek 官方 API 平台](https://platform.deepseek.com/)**
+**[下载 Windows 版本](https://xudaco.online/xingzhi-handbook/#download)** · **[零基础图文教程](https://xudaco.online/xingzhi-handbook/)** · **[DeepSeek 官方 API 平台](https://platform.deepseek.com/)**
 
 ![程序界面示意，题目和数据均为演示](docs/interface.png)
 
