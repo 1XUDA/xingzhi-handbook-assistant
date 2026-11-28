@@ -197,14 +197,42 @@ class AnswerRunner(QThread):
 
             self.bridge.tap_next(self.next_xy.get('x', 794), self.next_xy.get('y', 2576))
             time.sleep(self.flip_wait)
-            try:
-                nodes = self.bridge.dump()
-            except Exception as e:
-                self.log.emit('翻页校验 dump 失败：%s' % e)
+            # 手机页面可能晚于点击完成更新；仅重读，不重复点击下一题。
+            attempts = max(1, min(10, int(self.cfg.get('page_flip_check_attempts', 5))))
+            retry_wait = max(0.0, min(5.0, float(self.cfg.get('page_flip_retry_s', 0.8))))
+            verified = False
+            new_num = None
+            dump_error = None
+            for attempt in range(attempts):
+                if self._stop:
+                    reason_end = '已停止'
+                    break
+                try:
+                    nodes = self.bridge.dump()
+                    new_num, new_total = self._pos_num(self.bridge.parse(nodes).get('pos') or '')
+                    dump_error = None
+                except Exception as e:
+                    dump_error = e
+                    new_num = None
+                if new_num == num + 1:
+                    verified = True
+                    break
+                if new_num is not None and new_num != num:
+                    break
+                if attempt + 1 < attempts:
+                    self.log.emit('等待页面更新：原 Q%s，当前 Q%s，重新校验（%d/%d）'
+                                  % (num, new_num, attempt + 1, attempts))
+                    end = time.monotonic() + retry_wait
+                    while not self._stop and time.monotonic() < end:
+                        time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+            if self._stop:
+                reason_end = '已停止'
+                break
+            if not verified and dump_error is not None:
+                self.log.emit('翻页校验 dump 失败：%s' % dump_error)
                 reason_end = '翻页后 dump 失败'
                 break
-            new_num, new_total = self._pos_num(self.bridge.parse(nodes).get('pos') or '')
-            if num is None or new_num != num + 1:
+            if not verified:
                 self.log.emit('题号未按预期前进（原 Q%s，新 Q%s），停止' % (num, new_num))
                 reason_end = '题号未前进'
                 break

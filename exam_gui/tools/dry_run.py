@@ -7,7 +7,7 @@ r"""答题链路离线 dry check：不连手机，用假桥接器跑真 AnswerRu
 验的四条硬约束（对应 README 的 1-4 条）：
   1. 只会点选项 + 旧版约定坐标的「下一题」，永远不出现第二个翻页坐标（交卷/下一步）
   2. 题库未命中且 AI 不可用时暂停等人，不自动跳过
-  3. 翻页后题号必须 +1，不变就立刻停
+  3. 翻页后题号必须 +1，短暂等待后仍不前进就停
   4. 末题只 STOP，不点下一题
 
 真机链路（连手机、停在考试页）另需人工按 README 跑一遍；本脚本只保证
@@ -95,7 +95,8 @@ def run_case(name, script, advance=True, limit=10, solver=None, tag='case'):
     session = Session(os.path.join(APP, 'work', 'dry', tag))
     session.clear()
     bridge = FakeBridge(script, advance=advance)
-    cfg = {'next_button': NEXT_XY, 'page_flip_wait_s': 0.01, 'tap_interval_s': 0.0}
+    cfg = {'next_button': NEXT_XY, 'page_flip_wait_s': 0.01, 'tap_interval_s': 0.0,
+           'page_flip_retry_s': 0.01}
     runner = AnswerRunner(bridge, solver, cfg, limit=limit, session=session)
     rows, logs, finished = [], [], {}
     runner.answered.connect(lambda r: rows.append(r))
@@ -135,12 +136,62 @@ def main():
         print('FAIL 选项点击坐标异常：%s' % bad)
         ok = False
 
-    # --- 2. 翻页后题号不变 → 立刻停 ---
+    # --- 2. 翻页后题号始终不变 → 等待后停止，不能重复点击 ---
     bridge2, rows2, fin2, _ = run_case('题号不前进', make_script(3, total=5),
                                        advance=False, tag='noflip')
     if len(rows2) != 1 or fin2.get('reason') != '题号未前进':
-        print('FAIL 题号未变化时应立刻停止，实际作答 %d 题，原因 %s'
+        print('FAIL 题号未变化时应停止，实际作答 %d 题，原因 %s'
               % (len(rows2), fin2.get('reason')))
+        ok = False
+    if len(bridge2.next_calls) != 1:
+        print('FAIL 等待期间重复点击下一题')
+        ok = False
+
+    class DelayedBridge(FakeBridge):
+        def __init__(self, script):
+            super().__init__(script, advance=False)
+            self.reads = 0
+        def dump(self):
+            self.reads += 1
+            if self.reads == 3:
+                self.i += 1
+            return []
+
+    delayed = DelayedBridge(make_script(2, total=2))
+    delayed_runner = AnswerRunner(delayed, None, {'next_button': NEXT_XY,
+                                   'page_flip_wait_s': 0.01,
+                                   'page_flip_retry_s': 0.01}, limit=2)
+    delayed_result, delayed_rows = {}, []
+    delayed_runner.finished_all.connect(lambda d: delayed_result.update(d))
+    delayed_runner.answered.connect(lambda d: delayed_rows.append(d))
+    delayed_runner.run()
+    print('--- 延迟翻页 ---')
+    print('   dump %d 次，作答 %d 题，翻页 %d 次，结果 %s'
+          % (delayed.reads, len(delayed_rows), len(delayed.next_calls),
+             delayed_result.get('reason')))
+    if (delayed.reads != 3 or len(delayed_rows) != 2
+            or len(delayed.next_calls) != 1 or delayed_result.get('reason') != '末题'):
+        print('FAIL 延迟翻页校验')
+        ok = False
+
+    class JumpBridge(FakeBridge):
+        def tap_next(self, x=794, y=2576):
+            self.next_calls.append((x, y))
+            self.i += 2
+
+    jumped = JumpBridge(make_script(4, total=5))
+    jump_runner = AnswerRunner(jumped, None, {'next_button': NEXT_XY,
+                               'page_flip_wait_s': 0.01,
+                               'page_flip_retry_s': 0.01}, limit=4)
+    jump_result, jump_rows = {}, []
+    jump_runner.finished_all.connect(lambda d: jump_result.update(d))
+    jump_runner.answered.connect(lambda d: jump_rows.append(d))
+    jump_runner.run()
+    print('--- 题号跳跃 ---')
+    print('   作答 %d 题，翻页 %d 次，结果 %s'
+          % (len(jump_rows), len(jumped.next_calls), jump_result.get('reason')))
+    if len(jump_rows) != 1 or len(jumped.next_calls) != 1 or jump_result.get('reason') != '题号未前进':
+        print('FAIL 题号跳跃时没有停止')
         ok = False
 
     # --- 3. 末题只 STOP，不点下一题 ---
