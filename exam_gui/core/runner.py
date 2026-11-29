@@ -198,8 +198,8 @@ class AnswerRunner(QThread):
             self.bridge.tap_next(self.next_xy.get('x', 794), self.next_xy.get('y', 2576))
             time.sleep(self.flip_wait)
             # 手机页面可能晚于点击完成更新；仅重读，不重复点击下一题。
-            attempts = max(1, min(10, int(self.cfg.get('page_flip_check_attempts', 5))))
-            retry_wait = max(0.0, min(5.0, float(self.cfg.get('page_flip_retry_s', 0.8))))
+            attempts = max(1, min(20, int(self.cfg.get('page_flip_check_attempts', 12))))
+            retry_wait = max(0.0, min(5.0, float(self.cfg.get('page_flip_retry_s', 1.0))))
             verified = False
             new_num = None
             dump_error = None

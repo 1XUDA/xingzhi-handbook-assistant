@@ -153,7 +153,7 @@ def main():
             self.reads = 0
         def dump(self):
             self.reads += 1
-            if self.reads == 3:
+            if self.reads == 8:
                 self.i += 1
             return []
 
@@ -169,7 +169,7 @@ def main():
     print('   dump %d 次，作答 %d 题，翻页 %d 次，结果 %s'
           % (delayed.reads, len(delayed_rows), len(delayed.next_calls),
              delayed_result.get('reason')))
-    if (delayed.reads != 3 or len(delayed_rows) != 2
+    if (delayed.reads != 8 or len(delayed_rows) != 2
             or len(delayed.next_calls) != 1 or delayed_result.get('reason') != '末题'):
         print('FAIL 延迟翻页校验')
         ok = False

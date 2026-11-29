@@ -78,7 +78,7 @@ class Solver:
         text = self.ai.stream_chat(
             [{'role': 'system', 'content': SYSTEM},
              {'role': 'user', 'content': prompt}],
-            on_token=on_token, cancel=cancel)
+            on_token=on_token, cancel=cancel, on_status=step)
 
         obj = _extract_json(text)
         if obj is None:

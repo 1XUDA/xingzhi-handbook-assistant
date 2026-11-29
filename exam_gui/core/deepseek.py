@@ -36,6 +36,11 @@ class AIUnavailable(AIError):
     pass
 
 
+class AIEmptyResponse(AIUnavailable):
+    """接口结束但没有最终答案，不能用思考内容代替答案。"""
+    pass
+
+
 DEFAULT_HOSTS = ('api.deepseek.com',)
 
 
@@ -177,26 +182,48 @@ class DeepSeek:
         return ids
 
     # ---- 主入口 --------------------------------------------------------
-    def stream_chat(self, messages, on_token=None, cancel=None):
+    def stream_chat(self, messages, on_token=None, cancel=None, on_status=None):
         """流式对话，返回完整文本。on_token(str) 每收到一段就回调。"""
         if not self.api_key:
             raise AIAuthError('未配置 API key')
-        body = json.dumps({
+        payload = {
             'model': self.model,
             'messages': messages,
             'stream': True,
             'temperature': self.temperature,
             'max_tokens': self.max_tokens,
-        }).encode('utf-8')
+        }
 
         last = None
+        switched = False
         for attempt in range(self.retries):
             if cancel is not None and cancel():
                 raise AIUnavailable('已取消')
             try:
-                return self._once(body, on_token, cancel)
+                return self._once(json.dumps(payload).encode('utf-8'), on_token, cancel)
             except AIAuthError:
                 raise
+            except AIEmptyResponse as e:
+                last = e
+                # 官方 flash / v4-pro 默认可能只返回思考内容；保留首次原模式，
+                # 无最终答案时再试非思考模式，不能将思考内容当作答案。
+                if not switched and self.model in ('deepseek-flash', 'deepseek-v4-pro'):
+                    switched = True
+                    payload['thinking'] = {'type': 'disabled'}
+                    if on_status is not None:
+                        on_status('AI 没有返回最终答案，正在切换非思考模式重试')
+                    if cancel is not None and cancel():
+                        raise AIUnavailable('已取消')
+                    try:
+                        return self._once(json.dumps(payload).encode('utf-8'), on_token, cancel)
+                    except AIAuthError:
+                        raise
+                    except (AIRateLimit, AIUnavailable) as retry_error:
+                        last = retry_error
+                if attempt == self.retries - 1:
+                    break
+                wait = self.backoff[min(attempt, len(self.backoff) - 1)]
+                time.sleep(wait)
             except (AIRateLimit, AIUnavailable) as e:
                 last = e
                 if attempt == self.retries - 1:
@@ -231,10 +258,12 @@ class DeepSeek:
             raise AIUnavailable(explain_network_error(e)) from e
 
         parts = []
+        reasoning_seen = False
+        finish_reason = None
         try:
             for raw in resp:
                 if cancel is not None and cancel():
-                    break
+                    raise AIUnavailable('已取消')
                 line = raw.decode('utf-8', 'replace').strip()
                 if not line or not line.startswith('data:'):
                     continue
@@ -248,13 +277,17 @@ class DeepSeek:
                 choices = obj.get('choices') or []
                 if not choices:
                     continue
+                finish_reason = choices[0].get('finish_reason') or finish_reason
                 delta = choices[0].get('delta') or {}
+                reasoning_seen = reasoning_seen or bool(delta.get('reasoning_content'))
                 piece = delta.get('content')
                 if not piece:
                     continue
                 parts.append(piece)
                 if on_token is not None:
                     on_token(piece)
+        except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as e:
+            raise AIUnavailable(explain_network_error(e)) from e
         finally:
             try:
                 resp.close()
@@ -262,7 +295,10 @@ class DeepSeek:
                 pass
         text = ''.join(parts)
         if not text:
-            raise AIUnavailable('空响应')
+            detail = '，仅收到思考内容' if reasoning_seen else ''
+            if finish_reason == 'length':
+                detail += '，达到输出长度上限'
+            raise AIEmptyResponse('空响应%s' % detail)
         return text
 
     # ---- 探活 ----------------------------------------------------------
